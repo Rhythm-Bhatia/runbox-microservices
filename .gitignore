@@ -1,0 +1,22 @@
+HELP.md
+target/
+!.mvn/wrapper/maven-wrapper.jar
+!**/src/main/**/target/
+.idea
+*.iml
+.DS_Store
+*.class
+.vscode/
+build/
+bin/
+*.log
+*.jar
+*.war
+.classpath
+.project
+.settings/
+
+# --- SECRETS (DO NOT REMOVE) ---
+application.yml
+application.properties
+**/src/main/resources/application.yml
