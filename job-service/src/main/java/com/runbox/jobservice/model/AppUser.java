@@ -27,6 +27,9 @@ public class AppUser {
 
     private String profilePicture; // URL from Google
 
+    @Column(columnDefinition = "TEXT")
+    private String refreshToken; // Hashed refresh token for long sessions
+
     private LocalDateTime createdAt;
 
     @PrePersist

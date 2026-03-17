@@ -1,5 +1,18 @@
 # React + Vite
 
+## Environment Variables
+
+Set the following variable before starting the frontend:
+
+- `VITE_GOOGLE_CLIENT_ID`: Google OAuth client ID used by `@react-oauth/google` in `src/main.jsx`.
+
+Example (PowerShell):
+
+```powershell
+$env:VITE_GOOGLE_CLIENT_ID="your_google_client_id"
+npm run dev
+```
+
 This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
 
 Currently, two official plugins are available:

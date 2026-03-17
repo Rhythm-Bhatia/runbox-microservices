@@ -1,0 +1,48 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: api-gateway
+  cloud:
+    gateway:
+      globalcors:
+        add-to-simple-url-handler-mapping: true
+        cors-configurations:
+          '[/**]':
+            allowedOrigins: "http://localhost:5173"
+            allowedMethods:
+              - GET
+              - POST
+              - PUT
+              - DELETE
+              - OPTIONS
+            allowedHeaders: "*"
+            allowCredentials: true
+      discovery:
+        locator:
+          enabled: true
+      routes:
+        # Public auth endpoints must not require JWT at gateway.
+        - id: auth-route
+          uri: lb://JOB-SERVICE
+          predicates:
+            - Path=/auth/**
+
+        # Job endpoints
+        - id: job-route
+          uri: lb://JOB-SERVICE
+          predicates:
+            - Path=/jobs/**
+          filters:
+            - Authentication
+
+eureka:
+  instance:
+    prefer-ip-address: true
+  client:
+    service-url:
+      defaultZone: http://localhost:8761/eureka/
+
+jwt:
+  secret: ${JWT_SECRET:bXlzdXBlcnNlY3JldGtleWZvcnJ1bmJveGp3dHRva2VuMTIzNDU2Nzg5MA==}

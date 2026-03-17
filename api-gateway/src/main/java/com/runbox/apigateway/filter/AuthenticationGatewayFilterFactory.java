@@ -5,7 +5,11 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cloud.gateway.filter.GatewayFilter;
 import org.springframework.cloud.gateway.filter.factory.AbstractGatewayFilterFactory;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.server.reactive.ServerHttpRequest;
+import org.springframework.http.server.reactive.ServerHttpResponse;
 import org.springframework.stereotype.Component;
+import reactor.core.publisher.Mono;
 
 @Component
 public class AuthenticationGatewayFilterFactory extends AbstractGatewayFilterFactory<AuthenticationGatewayFilterFactory.Config> {
@@ -28,25 +32,40 @@ public class AuthenticationGatewayFilterFactory extends AbstractGatewayFilterFac
 
                 // 2. Check for the Header
                 if (!exchange.getRequest().getHeaders().containsKey(HttpHeaders.AUTHORIZATION)) {
-                    throw new RuntimeException("Missing Authorization Header");
+                    return onError(exchange.getResponse(), "Missing Authorization Header");
                 }
 
                 // 3. Extract the Token
                 String authHeader = exchange.getRequest().getHeaders().get(HttpHeaders.AUTHORIZATION).get(0);
                 if (authHeader != null && authHeader.startsWith("Bearer ")) {
                     authHeader = authHeader.substring(7);
+                } else {
+                    return onError(exchange.getResponse(), "Invalid Authorization Header format");
                 }
 
                 // 4. Validate the Token
                 try {
                     jwtUtil.validateToken(authHeader);
+                    String email = jwtUtil.extractClaims(authHeader).getSubject();
+
+                    ServerHttpRequest mutatedRequest = exchange.getRequest().mutate()
+                            .header("X-User-Email", email)
+                            .build();
+                    exchange = exchange.mutate().request(mutatedRequest).build();
                 } catch (Exception e) {
                     System.out.println("Invalid Access: " + e.getMessage());
-                    throw new RuntimeException("Unauthorized Access: Invalid Token");
+                    return onError(exchange.getResponse(), "Unauthorized Access: Invalid Token");
                 }
             }
             return chain.filter(exchange);
         });
+    }
+
+    private Mono<Void> onError(ServerHttpResponse response, String message) {
+        response.setStatusCode(HttpStatus.UNAUTHORIZED);
+        response.getHeaders().add("Content-Type", "application/json");
+        byte[] bytes = ("{\"error\": \"" + message + "\"}").getBytes();
+        return response.writeWith(Mono.just(response.bufferFactory().wrap(bytes)));
     }
 
     public static class Config {

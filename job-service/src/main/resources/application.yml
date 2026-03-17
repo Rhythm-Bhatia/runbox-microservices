@@ -1,0 +1,45 @@
+server:
+  port: 8082
+  error:
+    include-stacktrace: always
+    include-message: always
+
+spring:
+  application:
+    name: job-service
+
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://127.0.0.1:5432/runbox_db}
+    username: ${SPRING_DATASOURCE_USERNAME:postgres}
+    # Fixed: Added 'password' as the fallback so it connects to Docker automatically
+    password: ${SPRING_DATASOURCE_PASSWORD:password}
+    driver-class-name: org.postgresql.Driver
+
+  jpa:
+    hibernate:
+      ddl-auto: update   # Creates tables if they don't exist
+    show-sql: true       # Prints SQL logs
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.PostgreSQLDialect
+
+eureka:
+  instance:
+    prefer-ip-address: true
+  client:
+    service-url:
+      defaultZone: http://localhost:8761/eureka/
+
+google:
+  client:
+    # Fixed: Added your exact Client ID so it doesn't crash on startup
+    id: ${GOOGLE_CLIENT_ID:960767520414-ktftrukuaavittdm40ousqc8ht254nn5.apps.googleusercontent.com}
+
+jwt:
+  # This secret matches your API Gateway perfectly now
+  secret: ${JWT_SECRET:bXlzdXBlcnNlY3JldGtleWZvcnJ1bmJveGp3dHRva2VuMTIzNDU2Nzg5MA==}
+  expiration: ${JWT_EXPIRATION:3600000}
+  refresh-expiration: ${JWT_REFRESH_EXPIRATION:2592000000}
+logging:
+  level:
+    org.springframework.security: TRACE

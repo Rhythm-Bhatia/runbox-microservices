@@ -2,7 +2,36 @@
 @tailwind components;
 @tailwind utilities;
 
+:root {
+  color-scheme: dark;
+}
+
 body {
-  background-color: #111827; /* Dark Mode Background */
-  color: white;
+  @apply bg-[#0d1117] text-gray-300 antialiased;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+}
+
+/* ── Scrollbar ── */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  @apply bg-transparent;
+}
+::-webkit-scrollbar-thumb {
+  @apply bg-gray-800 rounded-full hover:bg-gray-700;
+}
+
+/* ── Monaco Background Match ── */
+.monaco-editor,
+.monaco-editor .margin,
+.monaco-editor-background {
+  background-color: #0d1117 !important;
+}
+
+/* ── Select Dropdown Styling ── */
+select option {
+  background-color: #161b22;
+  color: #c9d1d9;
 }

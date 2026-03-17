@@ -16,7 +16,17 @@ bin/
 .project
 .settings/
 
-# --- SECRETS (DO NOT REMOVE) ---
-application.yml
-application.properties
-**/src/main/resources/application.yml
+# Local environment and secret files
+.env
+.env.local
+*.env
+application-secret.yml
+
+# React
+node_modules/
+dist/
+
+# Python
+__pycache__/
+venv/
+env/
