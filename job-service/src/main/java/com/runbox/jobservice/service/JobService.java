@@ -1,6 +1,8 @@
 package com.runbox.jobservice.service;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.runbox.jobservice.model.Job;
+import com.runbox.jobservice.model.JobMessage;
 import com.runbox.jobservice.repository.JobRepository;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -16,6 +18,8 @@ public class JobService {
     @Autowired
     private RabbitTemplate rabbitTemplate;
 
+    private final ObjectMapper objectMapper = new ObjectMapper();
+
     public Job scheduleJob(Job job) {
         // Calculate the next userJobNumber
         Integer maxJobNumber = jobRepository.findMaxUserJobNumberByUserEmail(job.getUserEmail());
@@ -23,8 +27,23 @@ public class JobService {
         job.setUserJobNumber(nextJobNumber);
 
         Job savedJob = jobRepository.save(job);
-        rabbitTemplate.convertAndSend("job_queue", savedJob.getId().toString());
-        System.out.println("Job ID " + savedJob.getId() + " (User Job #" + savedJob.getUserJobNumber() + ") sent to Queue!");
+
+        // Build the JobMessage DTO with resource limits
+        JobMessage message = new JobMessage();
+        message.setJobId(savedJob.getId().toString());
+        message.setMemLimit("2g"); // FREE tier: 2 GB RAM cap per sandbox
+        message.setDatasetName(savedJob.getDatasetName());
+
+        try {
+            String jsonPayload = objectMapper.writeValueAsString(message);
+            rabbitTemplate.convertAndSend("job_queue", jsonPayload);
+            System.out.println("Job ID " + savedJob.getId() + " (User Job #" + savedJob.getUserJobNumber() + ") sent to Queue with memLimit=" + message.getMemLimit());
+        } catch (Exception e) {
+            System.err.println("Failed to serialize JobMessage: " + e.getMessage());
+            // Fallback: send plain job ID
+            rabbitTemplate.convertAndSend("job_queue", savedJob.getId().toString());
+        }
+
         return savedJob;
     }
 

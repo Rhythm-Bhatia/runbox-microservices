@@ -19,7 +19,7 @@ public class SecurityConfig {
                 .sessionManagement(session -> session
                         .sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers("/auth/**", "/jobs/**", "/error").permitAll()
+                        .requestMatchers("/auth/**", "/jobs/**", "/secrets/**", "/datasets/**", "/error").permitAll()
                         .anyRequest().authenticated()
                 );
 

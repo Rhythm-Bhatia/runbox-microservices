@@ -1,0 +1,124 @@
+version: '3.8'
+
+services:
+  postgres:
+    image: postgres:15
+    container_name: runbox-postgres
+    environment:
+      POSTGRES_DB: ${DB_NAME}
+      POSTGRES_USER: ${DB_USER}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      TZ: UTC
+      PGTZ: UTC
+    command: ["postgres", "-c", "timezone=UTC"]
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    networks:
+      - runbox-network
+    restart: unless-stopped
+
+  rabbitmq:
+    image: rabbitmq:3-management
+    container_name: runbox-rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD}
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    networks:
+      - runbox-network
+    restart: unless-stopped
+
+  discovery-server:
+    build: ./discovery-server
+    container_name: runbox-discovery-server
+    ports:
+      - "8761:8761"
+    networks:
+      - runbox-network
+    restart: unless-stopped
+
+  api-gateway:
+    build: ./api-gateway
+    container_name: runbox-api-gateway
+    environment:
+      - EUREKA_CLIENT_SERVICEURL_DEFAULTZONE=http://discovery-server:8761/eureka/
+      - JWT_SECRET=${JWT_SECRET}
+    ports:
+      - "8080:8080"
+    depends_on:
+      - discovery-server
+    networks:
+      - runbox-network
+    restart: unless-stopped
+
+  job-service:
+    build: ./job-service
+    container_name: runbox-job-service
+    environment:
+      - EUREKA_CLIENT_SERVICEURL_DEFAULTZONE=http://discovery-server:8761/eureka/
+      - SPRING_DATASOURCE_URL=${DB_URL}
+      - SPRING_DATASOURCE_USERNAME=${DB_USER}
+      - SPRING_DATASOURCE_PASSWORD=${DB_PASSWORD}
+      - SPRING_RABBITMQ_HOST=${RABBITMQ_HOST}
+      - SPRING_RABBITMQ_USERNAME=${RABBITMQ_USER}
+      - SPRING_RABBITMQ_PASSWORD=${RABBITMQ_PASSWORD}
+      - JWT_SECRET=${JWT_SECRET}
+      - VAULT_SECRET=${VAULT_SECRET}
+    volumes:
+      - ./storage:/app/storage
+    ports:
+      - "8082:8082"
+    depends_on:
+      - discovery-server
+      - postgres
+      - rabbitmq
+    networks:
+      - runbox-network
+    restart: unless-stopped
+
+  worker:
+    build: ./worker
+    container_name: runbox-worker
+    environment:
+      - DB_HOST=${DB_HOST}
+      - DB_NAME=${DB_NAME}
+      - DB_USER=${DB_USER}
+      - DB_PASSWORD=${DB_PASSWORD}
+      - RABBITMQ_HOST=${RABBITMQ_HOST}
+      - HOST_STORAGE_PATH=${PWD}/storage
+      - VAULT_SECRET=${VAULT_SECRET}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./storage:/app/storage
+      - pip-cache:/root/.cache/pip
+    depends_on:
+      - postgres
+      - rabbitmq
+    networks:
+      - runbox-network
+    restart: unless-stopped
+
+  frontend:
+    build: ./runbox-frontend
+    container_name: runbox-frontend
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    ports:
+      - "80:80"
+    depends_on:
+      - api-gateway
+    networks:
+      - runbox-network
+    restart: unless-stopped
+
+networks:
+  runbox-network:
+    driver: bridge
+
+volumes:
+  postgres-data:
+  pip-cache:

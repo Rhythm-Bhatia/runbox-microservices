@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import useStore from '../store';
 import { GoogleLogin } from '@react-oauth/google';
@@ -13,10 +14,18 @@ import {
     CircleDot,
     Cpu,
     Calendar,
-    Code2
+    Code2,
+    Download,
+    LineChart as LineChartIcon,
+    X as XIcon,
 } from 'lucide-react';
 import { format, parseISO } from 'date-fns';
+import JSZip from 'jszip';
+import {
+    LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, Legend, ResponsiveContainer
+} from 'recharts';
 
+const CHART_COLORS = ['#34D399', '#60A5FA', '#C084FC', '#FBBF24', '#F87171'];
 const API_BASE = 'http://localhost:8080';
 
 /* ── Status Badge ── */
@@ -44,11 +53,33 @@ const StatusBadge = ({ status }) => {
 };
 
 export default function HistoryPage() {
+    const navigate = useNavigate();
     const { token, login } = useStore();
     const [jobs, setJobs] = useState([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState(null);
     const [expandedJobId, setExpandedJobId] = useState(null);
+    const [downloading, setDownloading] = useState(null); // Track which job is downloading
+
+    // --- Phase 9 Alpha Dashboard States ---
+    const [selectedJobs, setSelectedJobs] = useState([]);
+    const [comparing, setComparing] = useState(false);
+    const [chartData, setChartData] = useState([]);
+    const [showAlphaModal, setShowAlphaModal] = useState(false);
+    const [chartLines, setChartLines] = useState([]); // Keeps track of the Job IDs being charted
+
+    // Selection toggle for checkboxes
+    const toggleSelection = (e, jobId) => {
+        e.stopPropagation();
+        setSelectedJobs(prev => {
+            if (prev.includes(jobId)) return prev.filter(id => id !== jobId);
+            if (prev.length >= 3) {
+                alert("You can compare up to 3 strategies at once.");
+                return prev;
+            }
+            return [...prev, jobId];
+        });
+    };
 
     // Fetch jobs on mount
     useEffect(() => {
@@ -100,6 +131,36 @@ export default function HistoryPage() {
         setExpandedJobId(prev => prev === id ? null : id);
     };
 
+    /* ── Download Artifacts handler ── */
+    const handleDownload = async (e, jobId) => {
+        e.stopPropagation(); // Don't toggle expand
+        setDownloading(jobId);
+        
+        try {
+            const currentToken = useStore.getState().token;
+            const response = await axios.get(`${API_BASE}/jobs/${jobId}/download`, {
+                headers: { Authorization: `Bearer ${currentToken}` },
+                responseType: 'blob'
+            });
+            
+            // Create a download link from the blob
+            const blob = new Blob([response.data], { type: 'application/zip' });
+            const url = window.URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = `job_${jobId}_artifacts.zip`;
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            window.URL.revokeObjectURL(url);
+        } catch (err) {
+            console.error("Download failed:", err);
+            alert("Download failed. Artifacts may not be available for this job.");
+        } finally {
+            setDownloading(null);
+        }
+    };
+
     /* ── Google Login handler ── */
     const handleGoogleSuccess = async (credentialResponse) => {
         try {
@@ -110,6 +171,71 @@ export default function HistoryPage() {
             login(token, refreshToken, { name, email, picture });
         } catch {
             alert("Login failed");
+        }
+    };
+
+    /* ── Compare Selected Strategies (Phase 9) ── */
+    const handleCompare = async () => {
+        if (selectedJobs.length === 0) return;
+        setComparing(true);
+        try {
+            const currentToken = useStore.getState().token;
+            const allCurves = [];
+            
+            for (const jobId of selectedJobs) {
+                // Fetch zip artifact
+                const response = await axios.get(`${API_BASE}/jobs/${jobId}/artifact`, {
+                    headers: { Authorization: `Bearer ${currentToken}` },
+                    responseType: 'arraybuffer'
+                });
+                
+                // Unzip and extract equity_curve.json
+                const zip = await JSZip.loadAsync(response.data);
+                const file = zip.file('equity_curve.json');
+                if (file) {
+                    const content = await file.async('string');
+                    const parsed = JSON.parse(content);
+                    allCurves.push({ jobId, data: parsed });
+                }
+            }
+            
+            if (allCurves.length === 0) {
+                alert("None of the selected jobs contained an equity curve.");
+                setComparing(false);
+                return;
+            }
+
+            // Merge data for Recharts (aligning points by date)
+            const mergedMap = new Map();
+            const lines = [];
+            
+            allCurves.forEach((curve, index) => {
+                const jobInfo = jobs.find(j => j.id === curve.jobId);
+                const displayNumber = jobInfo ? (jobInfo.userJobNumber || curve.jobId) : curve.jobId;
+                const label = `Job #${displayNumber}`;
+                
+                lines.push({ dataKey: label, color: CHART_COLORS[index % CHART_COLORS.length] });
+                
+                curve.data.forEach(point => {
+                    const dateStr = point.date.split('T')[0];
+                    if (!mergedMap.has(dateStr)) {
+                        mergedMap.set(dateStr, { date: dateStr });
+                    }
+                    mergedMap.get(dateStr)[label] = point.value;
+                });
+            });
+            
+            // Sort chronologically
+            const sortedData = Array.from(mergedMap.values()).sort((a, b) => new Date(a.date) - new Date(b.date));
+            
+            setChartData(sortedData);
+            setChartLines(lines);
+            setShowAlphaModal(true);
+        } catch (err) {
+            console.error("Comparison failed:", err);
+            alert("Failed to load equity curves. Ensure selected jobs have valid artifacts.");
+        } finally {
+            setComparing(false);
         }
     };
 
@@ -197,9 +323,21 @@ export default function HistoryPage() {
                                     onClick={() => toggleExpand(job.id)}
                                     className="px-5 py-4 flex items-center justify-between cursor-pointer hover:bg-white/[0.02]"
                                 >
-                                    {/* Left: ID & Status */}
+                                    {/* Left: ID & Status Phase 9 Checkbox */}
                                     <div className="flex items-center gap-5 w-1/3">
                                         <div className="flex items-center gap-2">
+                                            {job.artifactUrl && job.status === 'COMPLETED' ? (
+                                                <input 
+                                                    type="checkbox" 
+                                                    className="w-4 h-4 mx-1 rounded border-gray-700 bg-gray-900/50 accent-emerald-500 cursor-pointer"
+                                                    checked={selectedJobs.includes(job.id)}
+                                                    onChange={(e) => toggleSelection(e, job.id)}
+                                                    onClick={(e) => e.stopPropagation()}
+                                                    title="Select for Alpha Comparison"
+                                                />
+                                            ) : (
+                                                <div className="w-6" /> // spacer
+                                            )}
                                             {isExpanded ? (
                                                 <ChevronDown size={16} className="text-gray-500" />
                                             ) : (
@@ -212,8 +350,8 @@ export default function HistoryPage() {
                                         <StatusBadge status={job.status} />
                                     </div>
 
-                                    {/* Middle: Config */}
-                                    <div className="flex items-center gap-6 w-1/3 justify-center text-xs font-semibold text-gray-500">
+                                    {/* Middle: Config + Download */}
+                                    <div className="flex items-center gap-4 w-1/3 justify-center text-xs font-semibold text-gray-500">
                                         <div className="flex items-center gap-1.5 bg-gray-900/50 px-2 py-1 rounded-md border border-gray-800">
                                             <Code2 size={12} className="text-yellow-500/80" />
                                             {job.language || 'python'}
@@ -222,6 +360,33 @@ export default function HistoryPage() {
                                             <Cpu size={12} className="text-gray-400" />
                                             {ramGB} GB RAM
                                         </div>
+                                        {/* Download Button */}
+                                        {job.artifactUrl && (
+                                            <button
+                                                onClick={(e) => handleDownload(e, job.id)}
+                                                disabled={downloading === job.id}
+                                                className="flex items-center gap-1.5 px-3 py-1 rounded-md border text-emerald-400 bg-emerald-500/10 border-emerald-500/30 hover:bg-emerald-500/20 hover:border-emerald-400/50 transition-all duration-200 cursor-pointer disabled:opacity-50"
+                                                title="Download output artifacts"
+                                            >
+                                                {downloading === job.id ? (
+                                                    <Loader2 size={12} className="animate-spin" />
+                                                ) : (
+                                                    <Download size={12} />
+                                                )}
+                                                {downloading === job.id ? 'Downloading...' : 'Results'}
+                                            </button>
+                                        )}
+                                        {/* Analytics Button */}
+                                        {job.status === 'COMPLETED' && (
+                                            <button
+                                                onClick={(e) => { e.stopPropagation(); navigate(`/backtest/${job.id}`); }}
+                                                className="flex items-center gap-1.5 px-3 py-1 rounded-md border text-purple-400 bg-purple-500/10 border-purple-500/30 hover:bg-purple-500/20 hover:border-purple-400/50 transition-all duration-200 cursor-pointer"
+                                                title="View Backtest Analytics"
+                                            >
+                                                <LineChartIcon size={12} />
+                                                Analytics
+                                            </button>
+                                        )}
                                     </div>
 
                                     {/* Right: Date */}
@@ -253,6 +418,96 @@ export default function HistoryPage() {
                             </div>
                         );
                     })}
+                </div>
+            )}
+
+            {/* Alpha Dashboard Floating Button */}
+            {selectedJobs.length > 0 && (
+                <div className="fixed bottom-8 flex justify-center w-[calc(100%-240px)] left-[240px] z-40 pointer-events-none">
+                    <div className="pointer-events-auto bg-[#1a1f2b] p-1.5 rounded-2xl border border-gray-700/50 shadow-2xl flex items-center gap-3 animate-in slide-in-from-bottom-5">
+                        <span className="text-gray-400 text-sm font-semibold px-3">
+                            {selectedJobs.length} selected
+                        </span>
+                        <button
+                            onClick={handleCompare}
+                            disabled={comparing}
+                            className="bg-purple-600 hover:bg-purple-500 disabled:opacity-50 text-white px-5 py-2.5 rounded-xl text-sm font-bold flex items-center gap-2 transition-all shadow-lg shadow-purple-600/20"
+                        >
+                            {comparing ? <Loader2 size={16} className="animate-spin" /> : <LineChartIcon size={16} />}
+                            {comparing ? 'Parsing ZIP Artifacts...' : 'Compare Strategies'}
+                        </button>
+                    </div>
+                </div>
+            )}
+
+            {/* Alpha Modal Overlay */}
+            {showAlphaModal && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center p-6 bg-black/60 backdrop-blur-sm transition-all duration-300 animate-in fade-in">
+                    <div className="bg-[#0a0d14] border border-gray-800 rounded-3xl w-full max-w-5xl shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+                        {/* Modal Header */}
+                        <div className="px-6 py-5 border-b border-gray-800/60 flex items-center justify-between bg-[#0d1117]">
+                            <div className="flex items-center gap-3">
+                                <div className="p-2.5 bg-purple-500/10 rounded-xl border border-purple-500/20">
+                                    <LineChartIcon className="text-purple-400" size={24} />
+                                </div>
+                                <div>
+                                    <h2 className="text-lg font-bold text-white tracking-wide">The Alpha Dashboard</h2>
+                                    <p className="text-xs text-gray-400 font-medium">Cross-Strategy Equity Curve Comparison</p>
+                                </div>
+                            </div>
+                            <button
+                                onClick={() => setShowAlphaModal(false)}
+                                className="p-2 text-gray-500 hover:text-white hover:bg-white/10 rounded-full transition-colors cursor-pointer"
+                            >
+                                <XIcon size={20} />
+                            </button>
+                        </div>
+                        
+                        {/* Chart Area */}
+                        <div className="p-8 h-[500px] w-full bg-[#05080f]">
+                            <ResponsiveContainer width="100%" height="100%">
+                                <LineChart
+                                    data={chartData}
+                                    margin={{ top: 10, right: 30, left: 20, bottom: 0 }}
+                                >
+                                    <CartesianGrid strokeDasharray="3 3" stroke="#1f2937" vertical={false} />
+                                    <XAxis 
+                                        dataKey="date" 
+                                        stroke="#4b5563" 
+                                        tick={{ fill: '#6b7280', fontSize: 11 }}
+                                        tickMargin={10}
+                                        minTickGap={30}
+                                    />
+                                    <YAxis 
+                                        stroke="#4b5563" 
+                                        tick={{ fill: '#6b7280', fontSize: 11 }}
+                                        tickFormatter={(val) => '$' + val.toLocaleString()}
+                                        domain={['auto', 'auto']}
+                                    />
+                                    <RechartsTooltip 
+                                        contentStyle={{ backgroundColor: '#111827', borderColor: '#374151', borderRadius: '12px', color: '#e5e7eb', boxShadow: '0 10px 15px -3px rgba(0, 0, 0, 0.5)' }}
+                                        itemStyle={{ fontSize: 13, fontWeight: 500 }}
+                                        labelStyle={{ color: '#9ca3af', marginBottom: '8px', fontWeight: 600 }}
+                                    />
+                                    <Legend 
+                                        wrapperStyle={{ paddingTop: '20px' }}
+                                        iconType="line"
+                                    />
+                                    {chartLines.map((line) => (
+                                        <Line
+                                            key={line.dataKey}
+                                            type="monotone"
+                                            dataKey={line.dataKey}
+                                            stroke={line.color}
+                                            strokeWidth={3}
+                                            dot={false}
+                                            activeDot={{ r: 6, strokeWidth: 0 }}
+                                        />
+                                    ))}
+                                </LineChart>
+                            </ResponsiveContainer>
+                        </div>
+                    </div>
                 </div>
             )}
         </div>

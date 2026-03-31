@@ -4,6 +4,8 @@ import Layout from './components/layout/Layout';
 import Studio from './pages/Studio';
 import HistoryPage from './pages/History';
 import Vault from './pages/Vault';
+import Datasets from './pages/Datasets';
+import BacktestResults from './pages/BacktestResults';
 import useStore from './store';
 
 function App() {
@@ -35,6 +37,8 @@ function App() {
                     <Route path="/" element={<Studio />} />
                     <Route path="/history" element={<HistoryPage />} />
                     <Route path="/vault" element={<Vault />} />
+                    <Route path="/datasets" element={<Datasets />} />
+                    <Route path="/backtest/:id" element={<BacktestResults />} />
                 </Route>
             </Routes>
         </Router>

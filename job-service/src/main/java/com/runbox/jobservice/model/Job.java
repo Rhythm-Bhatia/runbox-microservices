@@ -32,8 +32,14 @@ public class Job {
 
     private Integer ramRequired;
 
+    @Column(name = "dataset_name")
+    private String datasetName;
+
     @Column(columnDefinition = "TEXT")
     private String output;
+
+    @Column(name = "artifact_url")
+    private String artifactUrl; // Path to zipped output artifacts
 
     @JsonFormat(pattern = "yyyy-MM-dd'T'HH:mm:ss")
     private LocalDateTime submittedAt;

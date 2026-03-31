@@ -1,4 +1,4 @@
-import React, { useState, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import Editor from '@monaco-editor/react';
 import axios from 'axios';
 import useStore from '../store';
@@ -13,6 +13,8 @@ import {
     AlertCircle,
     Loader2,
     Terminal,
+    BookOpen,
+    Database,
 } from 'lucide-react';
 
 const API_BASE = 'http://localhost:8080';
@@ -62,12 +64,98 @@ if __name__ == "__main__":
     backtest()
 `;
 
+/* ── Backtrader Template ── */
+const BACKTRADER_TEMPLATE = `import backtrader as bt
+import yfinance as yf
+import os
+
+# ── SMA Crossover Strategy (Backtrader + yfinance) ──
+
+class SMACross(bt.Strategy):
+    params = (
+        ('fast', 10),
+        ('slow', 20),
+    )
+
+    def __init__(self):
+        sma_fast = bt.ind.SMA(period=self.p.fast)
+        sma_slow = bt.ind.SMA(period=self.p.slow)
+        self.crossover = bt.ind.CrossOver(sma_fast, sma_slow)
+
+    def next(self):
+        if not self.position:
+            if self.crossover > 0:
+                self.buy()
+        elif self.crossover < 0:
+            self.sell()
+
+def run_backtest():
+    cerebro = bt.Cerebro()
+    cerebro.broker.set_cash(100000)
+    cerebro.broker.setcommission(commission=0.001)
+
+    # Check if a dataset was selected in the Studio dropdown
+    target_csv = os.environ.get('TARGET_CSV', '')
+    if target_csv and os.path.exists(target_csv):
+        import pandas as pd
+        print(f"Loading custom dataset: {target_csv}")
+        df = pd.read_csv(target_csv)
+        date_col = next((c for c in df.columns if 'date' in c.lower()), None)
+        if date_col:
+            df[date_col] = pd.to_datetime(df[date_col])
+            df.set_index(date_col, inplace=True)
+        df.sort_index(inplace=True)
+        df.columns = [c.title() for c in df.columns]
+        data = bt.feeds.PandasData(dataname=df)
+    else:
+        print("Downloading AAPL data from Yahoo Finance...")
+        df = yf.Ticker('AAPL').history(start='2023-01-01', end='2024-01-01')
+        df.index = df.index.tz_localize(None) # Remove timezone for backtrader
+        print(f"Loaded {len(df)} rows of AAPL data.")
+        data = bt.feeds.PandasData(dataname=df)
+
+    cerebro.adddata(data)
+    cerebro.addstrategy(SMACross)
+
+    print(f"Starting Portfolio Value: \${cerebro.broker.getvalue():,.2f}")
+    results = cerebro.run()
+    print(f"Ending Portfolio Value:   \${cerebro.broker.getvalue():,.2f}")
+    print("Backtest complete!")
+
+if __name__ == "__main__":
+    run_backtest()
+`;
+
 export default function Studio() {
     const { jobStatus, terminalOutput, setJobStatus, addLog, clearLogs, token, login } = useStore();
     const [ram, setRam] = useState('2GB');
     const [code, setCode] = useState(DEFAULT_SCRIPT);
     const [isTerminalOpen, setIsTerminalOpen] = useState(false);
     const pollingRef = useRef(null);
+
+    /* ── Dataset Selector State ── */
+    const [datasets, setDatasets] = useState([]);
+    const [selectedDataset, setSelectedDataset] = useState('');
+    const [datasetsLoading, setDatasetsLoading] = useState(false);
+
+    /* ── Fetch User Datasets on mount / token change ── */
+    useEffect(() => {
+        if (!token) { setDatasets([]); return; }
+        const fetchDatasets = async () => {
+            setDatasetsLoading(true);
+            try {
+                const res = await axios.get(`${API_BASE}/datasets`, {
+                    headers: { Authorization: `Bearer ${token}` }
+                });
+                setDatasets(res.data || []);
+            } catch (err) {
+                console.error('Failed to fetch datasets:', err);
+            } finally {
+                setDatasetsLoading(false);
+            }
+        };
+        fetchDatasets();
+    }, [token]);
 
     /* ── Stop Polling ── */
     const stopPolling = useCallback(() => {
@@ -152,6 +240,7 @@ export default function Studio() {
                 language: 'python',
                 ramRequired: ramMB,
                 status: 'QUEUED',
+                datasetName: selectedDataset || null,
             }, {
                 headers: { Authorization: `Bearer ${token}` }
             });
@@ -209,6 +298,44 @@ export default function Studio() {
                             <option value="4GB">4 GB RAM</option>
                         </select>
                     </div>
+
+                    {/* Template Selector */}
+                    <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-gray-800/50 border border-gray-700/40">
+                        <BookOpen size={13} className="text-purple-400" />
+                        <select
+                            onChange={(e) => {
+                                const val = e.target.value;
+                                if (val === 'default') setCode(DEFAULT_SCRIPT);
+                                else if (val === 'backtrader') setCode(BACKTRADER_TEMPLATE);
+                                e.target.value = ""; // Reset to default state so it acts like a button
+                            }}
+                            className="bg-transparent text-xs font-medium text-gray-400 outline-none cursor-pointer"
+                            defaultValue=""
+                        >
+                            <option value="" disabled hidden>Load Strategy Template</option>
+                            <option value="default">Default Template</option>
+                            <option value="backtrader">SMA Crossover (Local Data)</option>
+                        </select>
+                    </div>
+
+                    {/* Dataset Selector */}
+                    {token && (
+                        <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-gray-800/50 border border-gray-700/40">
+                            <Database size={13} className="text-purple-400" />
+                            <select
+                                value={selectedDataset}
+                                onChange={(e) => setSelectedDataset(e.target.value)}
+                                className="bg-transparent text-xs font-medium text-gray-400 outline-none cursor-pointer max-w-[180px]"
+                            >
+                                <option value="">No Dataset</option>
+                                {datasets.map(d => (
+                                    <option key={d.id} value={d.fileName}>
+                                        {d.fileName}
+                                    </option>
+                                ))}
+                            </select>
+                        </div>
+                    )}
                 </div>
 
                 {/* Run Button Area */}

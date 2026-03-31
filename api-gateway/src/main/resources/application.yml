@@ -33,7 +33,7 @@ spring:
         - id: job-route
           uri: lb://JOB-SERVICE
           predicates:
-            - Path=/jobs/**
+            - Path=/jobs/**, /secrets/**, /datasets/**
           filters:
             - Authentication
 
@@ -45,4 +45,4 @@ eureka:
       defaultZone: http://localhost:8761/eureka/
 
 jwt:
-  secret: ${JWT_SECRET:bXlzdXBlcnNlY3JldGtleWZvcnJ1bmJveGp3dHRva2VuMTIzNDU2Nzg5MA==}
+  secret: ${JWT_SECRET:changeme}

@@ -19,8 +19,10 @@ bin/
 # Local environment and secret files
 .env
 .env.local
+.env.*
 *.env
-application-secret.yml
+*secret*.yml
+*secret*.properties
 
 # React
 node_modules/
@@ -30,3 +32,10 @@ dist/
 __pycache__/
 venv/
 env/
+# Local Crash Logs & Dumps
+error*.txt
+boot_log.txt
+dump.txt
+# Local Storage / Artifacts
+job-service/storage/
+worker/artifacts/

@@ -1,6 +1,6 @@
 import React from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
-import { Code2, History, KeyRound, Terminal, ShieldCheck } from 'lucide-react';
+import { Code2, History, KeyRound, Terminal, ShieldCheck, Database } from 'lucide-react';
 import { GoogleLogin } from '@react-oauth/google';
 import axios from 'axios';
 import useStore from '../../store';
@@ -11,6 +11,7 @@ const sidebarLinks = [
     { to: '/', icon: Code2, label: 'Studio' },
     { to: '/history', icon: History, label: 'Command Center' },
     { to: '/vault', icon: KeyRound, label: 'Vault' },
+    { to: '/datasets', icon: Database, label: 'Datasets' },
 ];
 
 export default function Layout() {
